@@ -1,9 +1,16 @@
 import type { RpcOutput } from "@getpaseo/plugin";
-import { type openStream, SESSION_TIMEOUT_MS, TIME_BIAS } from "../shared/stream";
+import { PreviewCache } from "./transfer";
+import {
+  type openDownload,
+  type openStream,
+  SESSION_TIMEOUT_MS,
+  TIME_BIAS,
+} from "../shared/stream";
 
 export interface PlaybackApi {
-  open(at: number): Promise<RpcOutput<typeof openStream>>;
-  read(token: string): Promise<Uint8Array<ArrayBuffer>>;
+  download(known: number[]): Promise<RpcOutput<typeof openDownload>>;
+  open(at: number, nativeMp3?: boolean): Promise<RpcOutput<typeof openStream>>;
+  read(token: string, retryOriginal?: boolean): Promise<Uint8Array<ArrayBuffer>>;
   close(token: string): Promise<boolean>;
   local(): Promise<string>;
   save(position: number): void;
@@ -54,6 +61,8 @@ export class Playback {
   private anchor = 0;
   private ready = false;
   private wantsPlay = false;
+  readonly cache = new PreviewCache();
+  originalUrl?: Promise<string>;
   local = false;
   duration = 0;
   loading = true;
@@ -195,14 +204,22 @@ export class Playback {
       this.remember(true);
       this.render();
     });
-    const run = local
-      ? this.api.local().then((url) => {
-          if (!signal.aborted) media.src = url;
-        })
-      : this.stream(at, signal);
+    const run = local ? this.loadOriginal(signal) : this.stream(at, signal);
     void run.catch((error) => {
       if (!signal.aborted) this.fail(error);
     });
+  }
+
+  private async loadOriginal(signal: AbortSignal) {
+    // Share even an in-flight full-file request with the download button.
+    const pending = (this.originalUrl ??= this.api.local());
+    try {
+      const url = await pending;
+      if (!signal.aborted) this.media.src = url;
+    } catch (error) {
+      if (pending === this.originalUrl) this.originalUrl = undefined;
+      throw error;
+    }
   }
 
   private remember(force: boolean) {
@@ -215,7 +232,7 @@ export class Playback {
 
   private async stream(at: number, signal: AbortSignal) {
     if (typeof MediaSource === "undefined") throw new Error("MediaSource is unavailable.");
-    const session = await this.api.open(at);
+    const session = await this.api.open(at, MediaSource.isTypeSupported("audio/mpeg"));
     if (signal.aborted) {
       this.release(session.token);
       return;
@@ -235,7 +252,8 @@ export class Playback {
     if (signal.aborted) return;
     source.duration = this.duration;
     const buffer = source.addSourceBuffer(session.mime);
-    buffer.timestampOffset = -TIME_BIAS;
+    buffer.timestampOffset =
+      session.mime === "audio/mpeg" ? Math.max(0, session.at - 0.5) : -TIME_BIAS;
     let lastRead = Date.now();
     let received = 0;
     let firstStart: number | undefined;
@@ -266,6 +284,7 @@ export class Playback {
       }
       await update(buffer, signal, () => buffer.appendBuffer(bytes));
       if (signal.aborted) return;
+      if (session.reusable) this.cache.remember(bytes);
       received += bytes.length;
       const ranges = buffer.buffered;
       if (ranges.length) {

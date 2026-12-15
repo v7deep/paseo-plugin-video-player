@@ -164,3 +164,22 @@ test("audio-only session, restart past EOF and unload", options, async (t) => {
   s.dispose();
   await assert.rejects(s.read(session.token), /expired/);
 });
+
+test("only clients with MP3 support receive reusable MP3 frames", options, async (t) => {
+  const dir = await temp(t);
+  const file = join(dir, "song.mp3");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=duration=4", file]);
+  const streams = createStreams();
+  t.after(() => streams.dispose());
+  const direct = await streams.open(dir, file, 1, true);
+  assert.equal(direct.mime, "audio/mpeg");
+  assert(direct.reusable);
+  const data = await streams.read(direct.token);
+  assert(data.length > 100);
+  assert.equal(data[0], 0xff);
+  streams.close(direct.token);
+  const converted = await streams.open(dir, file, 1, false);
+  assert.match(converted.mime, /^audio\/mp4/);
+  assert(!converted.reusable);
+  assert((await streams.read(converted.token)).length > 0);
+});

@@ -3,7 +3,8 @@
 Preview a render, voiceover or music track in its file tab. The desktop and web player starts from a small buffer. Dragging beyond that buffer starts a new stream near the requested time, even for a large file on a remote host.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="The audio player showing playback at 22 seconds and the buffered range" width="740" />
+  <img src="assets/video.jpg" alt="Video preview with resolution, download and floating controls" width="48%" />
+  <img src="assets/screenshot.png" alt="Audio preview with a locally drawn cover and centered playback controls" width="48%" />
 </p>
 
 | File type | Extensions |
@@ -25,6 +26,15 @@ paseo plugin install git:v7deep/paseo-plugin-video-player
 
 Open a media file in the explorer. The top right shows **Streaming**. If streaming fails, the panel offers a retry and **Load full file**, labeled with the download size. Full-file playback depends on the platform's codecs. Desktop and web never request the entire original file automatically.
 
+## Download an original
+
+Choose **Download** in the upper right of the desktop or web player. On a narrow panel, look for the down arrow. The button shows progress. Press it again to cancel. You can keep playing or seeking. Download also works if the host cannot start FFmpeg.
+
+- The saved file keeps its original name, format, metadata and all tracks. If you chose **Load full file**, Download uses the same request, even while it is still loading.
+- Each panel can retain up to 32 MiB of recent preview data across seeks. At download time, the host compares block fingerprints and sends references for matches along with missing bytes. The client verifies each reconstructed 2 MiB range with SHA-256 before saving it. A mismatch triggers a new read of that range from the original.
+- How much bandwidth this saves depends on what remains in the cache and which tracks FFmpeg copied. Re-encoded audio or video can require a full transfer. Replacing the source during a download stops the transfer.
+- When the browser offers a save picker, the player writes incrementally. Other browsers collect the file as a Blob before handing it to the download manager. Very large files can exceed the browser's storage limits in this mode.
+
 ## Controls
 
 | Action | Shortcut while the player has focus |
@@ -35,6 +45,8 @@ Open a media file in the explorer. The top right shows **Streaming**. If streami
 | Mute or unmute | M |
 | Toggle full screen | F |
 
+The audio view draws a landscape from the filename without fetching artwork. The layout adapts to split panes, portrait windows and full screen. In narrow panels, hover or keyboard-focus the speaker to reveal the volume slider.
+
 The timeline shows the current time, buffered ranges and a hover preview of the time. Playback speed runs from 0.5× to 2×. Video controls hide during playback. Picture in picture appears when the client supports it. The player remembers each tab's position and reloads a new render at the current time.
 
 iOS and Android keep Paseo's native document view. They transfer the whole file and use system controls without saved position.
@@ -42,7 +54,7 @@ iOS and Android keep Paseo's native document view. They transfer the whole file 
 ## How streaming works
 
 - The plugin runs a server component alongside the daemon. It resolves the workspace through Paseo, checks the resolved path and file type, and runs local FFmpeg tools. The client pulls binary chunks through Paseo RPC. No public URL or extra Docker port is required.
-- The server selects the first video track excluding cover art and the first audio track. It copies H.264, VP9 and compatible AAC-LC tracks into fragmented MP4. Other video is converted with libx264, and other audio is converted to stereo AAC. These conversions use host CPU and can be lossy. The original file stays unchanged.
+- The server selects the first video track excluding cover art and the first audio track. It copies H.264, VP9 and compatible AAC-LC tracks into fragmented MP4. For MP3 files it passes through MP3 frames when the client supports them. Other video is converted with libx264, and other audio is converted to stereo AAC. These conversions use host CPU and can be lossy. The original file stays unchanged.
 - Media Source Extensions append the fragments to a bounded playback window. A seek outside the buffered range releases the old session and requests an input seek with keyframe preroll. The server translates FFmpeg's per-track edit lists into fragment decode times to preserve the source timeline.
 - The server limits concurrent sessions to 12 and reclaims inactive sessions after 90 seconds. Decoder support varies. A file needs a duration that ffprobe can read. Raw AAC and variable bitrate audio can have an estimated duration until playback reaches the end.
 
@@ -57,9 +69,9 @@ paseo plugin install "$PWD"
 paseo plugin reload video-player
 ```
 
-The checks cover types, mobile boundaries, package contents, path validation, fragmented MP4 parsing, seeking and cleanup. Media integration tests are skipped if the FFmpeg tools are absent.
+The checks cover types, mobile boundaries, package contents, path validation, fragmented MP4 parsing, seeking, cleanup, download integrity, cache eviction, cancellation and file replacement. Media integration tests are skipped if the FFmpeg tools are absent.
 
-For a manual check, start a large MP4, jump to 90% before it buffers, then jump back. Confirm that the old stream stops and the new picture and audio match the time. Try an MP3, reload the file in place and verify that the position is retained. Test a host without FFmpeg to check that the full-file fallback requires a click.
+For a manual check, start a large MP4, jump to 90% before it buffers, then jump back. Confirm that the old stream stops and the new picture and audio match the time. Try an MP3, reload the file in place and verify that the position is retained. Download each file after seeking and compare its SHA-256 with the original. Test a host without FFmpeg to check that the full-file fallback requires a click and that saving an already loaded original makes no second transfer.
 
 ## Release
 

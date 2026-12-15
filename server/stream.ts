@@ -5,6 +5,7 @@ import { extname, isAbsolute, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { MEDIA_EXTENSIONS, isAudio } from "../shared/formats.ts";
 import { SESSION_TIMEOUT_MS, TIME_BIAS } from "../shared/stream.ts";
+import { originalFile } from "./download.ts";
 import { normalizeTimeline } from "./timeline.ts";
 
 const probe = promisify(execFile);
@@ -45,7 +46,7 @@ type Track = {
   disposition?: { attached_pic: number };
 };
 
-async function inspect(file: string) {
+async function inspect(file: string, nativeMp3: boolean) {
   let stdout: string;
   try {
     ({ stdout } = await probe(
@@ -75,6 +76,15 @@ async function inspect(file: string) {
     : info.streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
   if ((!video && !audio) || !Number.isFinite(duration) || duration <= 0) {
     throw new Error("No playable track with a known duration.");
+  }
+  // Direct MP3 frames preserve audio quality and can also supply the original download.
+  if (
+    nativeMp3 &&
+    !video &&
+    audio?.codec_name === "mp3" &&
+    extname(file).toLowerCase() === ".mp3"
+  ) {
+    return { duration, tracks: ["-map", `0:${audio.index}`, "-c:a", "copy"], mime: "audio/mpeg" };
   }
   const codecs: string[] = [];
   const tracks: string[] = [];
@@ -127,7 +137,7 @@ async function inspect(file: string) {
   };
 }
 
-function run(file: string, tracks: string[], at: number) {
+function run(file: string, tracks: string[], at: number, mp3: boolean) {
   const child = spawn(
     "ffmpeg",
     [
@@ -144,18 +154,22 @@ function run(file: string, tracks: string[], at: number) {
       "-1",
       "-map_chapters",
       "-1",
-      "-avoid_negative_ts",
-      "disabled",
-      "-output_ts_offset",
-      String(TIME_BIAS),
-      "-movie_timescale",
-      "1000000",
-      "-movflags",
-      "+frag_keyframe+delay_moov+default_base_moof+skip_trailer",
-      "-frag_duration",
-      "750000",
-      "-f",
-      "mp4",
+      ...(mp3
+        ? ["-id3v2_version", "0", "-write_xing", "0", "-f", "mp3"]
+        : [
+            "-avoid_negative_ts",
+            "disabled",
+            "-output_ts_offset",
+            String(TIME_BIAS),
+            "-movie_timescale",
+            "1000000",
+            "-movflags",
+            "+frag_keyframe+delay_moov+default_base_moof+skip_trailer",
+            "-frag_duration",
+            "750000",
+            "-f",
+            "mp4",
+          ]),
       "pipe:1",
     ],
     { stdio: ["ignore", "pipe", "ignore"], windowsHide: true },
@@ -164,40 +178,34 @@ function run(file: string, tracks: string[], at: number) {
     child.once("error", () => resolve(false));
     child.once("close", (code) => resolve(code === 0));
   });
-  const blocks = normalizeTimeline(child.stdout);
+  const blocks = mp3 ? child.stdout[Symbol.asyncIterator]() : normalizeTimeline(child.stdout);
   const chunkSize = tracks.includes("-c:v") ? VIDEO_CHUNK : AUDIO_CHUNK;
-  let reading = false;
   return {
     stop() {
       child.stdout.destroy();
       child.kill("SIGKILL");
     },
     async read() {
-      if (reading) throw new Error("Read already in progress.");
-      reading = true;
-      try {
-        let size = 0;
-        const parts: Buffer[] = [];
-        while (size < chunkSize) {
-          const next = await blocks.next();
-          if (next.done) {
-            if (!(await finished))
-              throw new Error("FFmpeg failed. Check the host installation and codecs.");
-            break;
-          }
-          parts.push(next.value);
-          size += next.value.length;
+      let size = 0;
+      const parts: Buffer[] = [];
+      while (size < chunkSize) {
+        const next = await blocks.next();
+        if (next.done) {
+          if (!(await finished))
+            throw new Error("FFmpeg failed. Check the host installation and codecs.");
+          break;
         }
-        return Buffer.concat(parts, size);
-      } finally {
-        reading = false;
+        parts.push(next.value);
+        size += next.value.length;
       }
+      return Buffer.concat(parts, size);
     },
   };
 }
 
 export function createStreams() {
-  const streams = new Map<string, { timer: NodeJS.Timeout; job: ReturnType<typeof run> }>();
+  type Job = { read(retryOriginal?: boolean): Promise<Buffer>; stop(): void };
+  const streams = new Map<string, { timer: NodeJS.Timeout; job: Job; busy: boolean }>();
   let opening = 0;
   let stopped = false;
   function close(token: string): boolean {
@@ -209,36 +217,58 @@ export function createStreams() {
     return true;
   }
 
+  function register(job: Job) {
+    if (stopped) {
+      job.stop();
+      throw new Error("Plugin unloaded.");
+    }
+    const token = randomUUID();
+    const timer = setTimeout(() => close(token), SESSION_TIMEOUT_MS);
+    timer.unref();
+    streams.set(token, { job, timer, busy: false });
+    return token;
+  }
+
   return {
-    async open(root: string, path: string, position: number) {
+    async open(root: string, path: string, position: number, nativeMp3 = false) {
       if (streams.size + opening >= MAX_STREAMS) throw new Error("Too many open streams.");
       opening++;
       try {
         const file = await mediaPath(root, path);
-        const { duration, tracks, mime } = await inspect(file);
+        const { duration, tracks, mime } = await inspect(file, nativeMp3);
         if (stopped) throw new Error("Plugin unloaded.");
         const at = position >= duration ? 0 : position;
-        const token = randomUUID();
-        const job = run(file, tracks, at);
-        const timer = setTimeout(() => close(token), SESSION_TIMEOUT_MS);
-        timer.unref();
-        streams.set(token, { job, timer });
-        return { token, duration, mime, at };
+        const token = register(run(file, tracks, at, mime === "audio/mpeg"));
+        return { token, duration, mime, at, reusable: tracks.includes("copy") };
       } finally {
         opening--;
       }
     },
-    async read(token: string) {
+    async download(root: string, path: string, known: number[]) {
+      if (streams.size + opening >= MAX_STREAMS) throw new Error("Too many open streams.");
+      opening++;
+      try {
+        const job = await originalFile(await mediaPath(root, path), known);
+        return { token: register(job), size: job.size };
+      } finally {
+        opening--;
+      }
+    },
+    async read(token: string, retryOriginal = false) {
       const stream = streams.get(token);
       if (!stream) throw new Error("Stream expired.");
+      if (stream.busy) throw new Error("Read already in progress.");
+      stream.busy = true;
       stream.timer.refresh();
       try {
-        const bytes = await stream.job.read();
+        const bytes = await stream.job.read(retryOriginal);
         if (!bytes.length) close(token);
         return bytes;
       } catch (error) {
         close(token);
         throw error;
+      } finally {
+        stream.busy = false;
       }
     },
     close,
