@@ -3,6 +3,7 @@
   "name": "Media player",
   "description": "Stream video and audio from workspace files in Paseo",
   "media": [
+    "assets/video.jpg",
     "assets/screenshot.png"
   ],
   "requirements": {

@@ -28,6 +28,7 @@ const required = [
   "client/sha256.ts",
   "shared/blocks.ts",
   "client/web.ts",
+  "client/cover.ts",
   "client/video-panel.tsx",
   "client/style.ts",
   "client/playback.ts",
