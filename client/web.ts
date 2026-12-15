@@ -2,8 +2,11 @@ import type { PluginFile } from "@getpaseo/plugin/client";
 import { isAudio } from "../shared/formats";
 import { Playback, type PlaybackApi } from "./playback";
 import { css } from "./style";
+import { saveOriginal } from "./download";
 
 const paths = {
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+  cancel: '<path d="m6 6 12 12M6 18 18 6"/>',
   play: '<path fill="currentColor" d="M6 4 20 12 6 20Z"/>',
   pause: '<path stroke-width="4" d="M8 5v14M16 5v14"/>',
   mute: '<path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5"/>',
@@ -49,6 +52,7 @@ export function mountPlayer(
   const button = (name: keyof typeof paths, label: string, cls = name as string) =>
     `<button class="${cls}" title="${label}" aria-label="${label}" type="button">${icon(name)}</button>`;
   const play = t("Play", "播放");
+  const downloadLabel = t("Download original", "下载原文件");
   const fullscreen = t("Full screen", "全屏");
   // Only fixed strings and icons are templated. File and error text always use textContent.
   root.innerHTML = `
@@ -66,6 +70,12 @@ export function mountPlayer(
       </div>
       <header>${icon(audio ? "audio" : "video")}<span class="name"></span><span class="info"></span>
       <div class="mode">${icon("live")}<span></span></div></header>
+      <div class="transfer">
+        <button type="button" class="download" title="${downloadLabel}" aria-label="${downloadLabel}">
+          ${icon("download")}<span>${t("Download", "下载")}</span>
+        </button>
+        <div role="status" aria-live="polite" hidden></div>
+      </div>
       <div class="controls">
         <div class="scrub">
           <div class="rail"><div class="buffered"></div><div class="progress"></div></div>
@@ -111,6 +121,80 @@ export function mountPlayer(
   let idle: ReturnType<typeof setTimeout>;
   let reload: ReturnType<typeof setTimeout>;
   let previousBuffer = "";
+  const transfer = get(".transfer");
+  const download = get<HTMLButtonElement>(".download");
+  const status = get(".transfer [role=status]");
+  let task: AbortController | undefined;
+  let messageTimer: ReturnType<typeof setTimeout>;
+
+  function message(text: string) {
+    clearTimeout(messageTimer);
+    status.textContent = text;
+    status.hidden = !text;
+    if (text)
+      messageTimer = setTimeout(() => {
+        status.hidden = true;
+      }, 5000);
+  }
+
+  function setDownloading(active: boolean) {
+    transfer.classList.toggle("active", active);
+    download.title = active ? t("Cancel download", "取消下载") : downloadLabel;
+    download.setAttribute("aria-label", download.title);
+    download.innerHTML =
+      icon(active ? "cancel" : "download") +
+      `<span>${active ? "0%" : t("Download", "下载")}</span>`;
+  }
+
+  function cancel(reason: string) {
+    if (!task) return;
+    task.abort();
+    task = undefined;
+    setDownloading(false);
+    message(reason);
+  }
+
+  download.onclick = async () => {
+    if (task) {
+      cancel(t("Download canceled", "已取消下载"));
+      return;
+    }
+    message("");
+    const current = new AbortController();
+    task = current;
+    setDownloading(true);
+    try {
+      const result = await saveOriginal(
+        file,
+        api,
+        player.cache,
+        player.originalUrl,
+        current.signal,
+        (done, size) => {
+          if (current === task)
+            get(".download span").textContent = Math.floor((100 * done) / size) + "%";
+        },
+      );
+      if (task !== current) return;
+      const saved = result.disk ? t("Saved", "已保存") : t("Sent to browser", "已交给浏览器保存");
+      message(saved + (result.reused ? t(" · Reused ", " · 已复用 ") + bytes(result.reused) : ""));
+    } catch (error) {
+      if (task !== current) return;
+      if (error instanceof Error && error.name === "AbortError")
+        message(t("Download canceled", "已取消下载"));
+      else
+        message(
+          t("Download failed. Retry. ", "下载失败，请重试。") +
+            (error instanceof Error ? error.message : ""),
+        );
+    } finally {
+      if (task === current) {
+        task = undefined;
+        setDownloading(false);
+        show();
+      }
+    }
+  };
 
   function label(key: string, image: keyof typeof paths, description: string) {
     const b = get("." + key);
@@ -176,6 +260,8 @@ export function mountPlayer(
         player.playing &&
         !player.loading &&
         !dragging &&
+        !transfer.matches(":hover") &&
+        !download.matches(":focus-visible") &&
         !controls.matches(":hover") &&
         !controls.querySelector(":focus-visible")
       )
@@ -297,11 +383,16 @@ export function mountPlayer(
   player.start(position);
   const unwatch = file.watch((event) => {
     clearTimeout(reload);
+    cancel(t("The file changed. Download again.", "文件已更新，请重新下载。"));
+    player.cache.clear();
+    player.originalUrl = undefined;
+    download.disabled = true;
     if (event.type === "deleted") {
       player.fail(new Error(t("File deleted.", "文件已删除。")));
       return;
     }
     reload = setTimeout(() => {
+      download.disabled = false;
       describe();
       player.start(player.time, player.local, player.playing);
     }, 350);
@@ -309,6 +400,9 @@ export function mountPlayer(
   return () => {
     clearTimeout(reload);
     clearTimeout(idle);
+    cancel("");
+    clearTimeout(messageTimer);
+    player.cache.clear();
     unwatch();
     player.destroy();
     host.remove();

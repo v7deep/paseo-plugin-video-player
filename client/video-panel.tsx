@@ -8,7 +8,7 @@ import { DocumentFrame, Loading } from "@getpaseo/plugin/client/ui";
 import { useLayoutEffect, useRef } from "react";
 import { Text, View } from "react-native";
 import { z } from "zod";
-import { closeStream, openStream, readStream } from "../shared/stream";
+import { closeStream, openDownload, openStream, readStream } from "../shared/stream";
 import { mountPlayer } from "./web";
 
 const positionSchema = z.object({ position: z.number().nonnegative() });
@@ -19,16 +19,19 @@ function WebPanel({ file, tab, workspaceId }: PluginFilePanelProps) {
   const [saved, save] = useTabState(tab, positionSchema, defaultPosition);
   const open = useRpc(openStream);
   const read = useRpc(readStream);
+  const download = useRpc(openDownload);
   const close = useRpc(closeStream);
   // Tab state changes and host reconnections shouldn't recreate the player.
-  const current = useRef({ open, read, close, saved, save });
-  current.current = { open, read, close, saved, save };
+  const current = useRef({ open, read, close, saved, save, download });
+  current.current = { open, read, close, saved, save, download };
   useLayoutEffect(() => {
     const host = parent.current as unknown as HTMLElement | null;
     if (!host) return;
     return mountPlayer(host, file, current.current.saved.position, {
-      open: (at) => current.current.open({ workspaceId, path: file.path, at }),
-      read: (token) => current.current.read({ token }),
+      open: (at, nativeMp3) =>
+        current.current.open({ workspaceId, path: file.path, at, nativeMp3 }),
+      download: (known) => current.current.download({ workspaceId, path: file.path, known }),
+      read: (token, retryOriginal) => current.current.read({ token, retryOriginal }),
       close: (token) => current.current.close({ token }),
       local: () => file.url(),
       save: (position) => current.current.save({ position }),

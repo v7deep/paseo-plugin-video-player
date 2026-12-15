@@ -12,12 +12,29 @@ video,.stage { position:absolute; inset:0; width:100%; height:100%; object-fit:c
 .audio { background:radial-gradient(ellipse at 50% 28%,#173537 0%,#101e22 35%,#0c1116 70%) }
 header,.controls { position:absolute; inset-inline:0; z-index:2; transition:opacity .2s }
 header,.row,.mode,.stamp,.volume { display:flex; align-items:center }
-header { top:0; gap:9px; padding:18px var(--gutter) 38px; background:linear-gradient(#020507d6,transparent); pointer-events:none }
+header { top:0; gap:9px; min-height:82px; padding:18px calc(var(--gutter) + 118px) 38px var(--gutter);
+  background:linear-gradient(#020507d6,transparent); pointer-events:none }
 .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; font-size:14px }
 .info { color:#c4cbd1; white-space:nowrap; font-size:12px }
 .mode { margin-left:auto; gap:6px; font-size:12px; color:#cfdbdf; white-space:nowrap }
 .mode svg,header>svg { color:var(--mint); width:17px; height:17px }
 .audio header { background:none }
+.transfer { position:absolute; z-index:4; top:12px; right:var(--gutter); transition:opacity .2s }
+.download { display:flex; align-items:center; gap:6px; justify-content:center; font-size:12px; font-weight:550;
+  border:1px solid #ffffff36; background:#11191cc9; padding:0 11px; border-radius:8px; color:#f4f9f8 }
+.download:hover { background:#1d3938; border-color:var(--mint) }
+.download svg { width:16px; height:16px; color:var(--mint) }
+.transfer.active .download { background:#123a35; border-color:#36e2be95; font-variant-numeric:tabular-nums }
+.download:disabled { opacity:.4; cursor:default }
+.transfer [role=status] { position:absolute; right:0; top:40px; background:#122023f5; border:1px solid #ffffff26;
+  padding:8px 12px; width:max-content; max-width:min(86cqw,360px); border-radius:8px; font-size:12px; overflow-wrap:anywhere; }
+.idle:not(.audio):not(.failed) .transfer:not(.active):not(:has(:focus-visible)):has([hidden]) { opacity:0; pointer-events:none }
+@container (width < 480px) {
+  header { padding-right:calc(var(--gutter) + 46px); min-height:68px }
+  .transfer {top:7px}
+  .transfer:not(.active) .download span,.player:has(.transfer.active) .mode {display:none}
+  .download {padding:0 8px}
+}
 .audio .name,.audio .info { display:none }
 .album { text-align:center; width:min(90cqw,600px); padding-bottom:38px; pointer-events:none }
 .disc { position:relative; margin:0 auto clamp(12px,4cqh,25px); border-radius:50%;
