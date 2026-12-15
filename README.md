@@ -1,64 +1,70 @@
-# 🎬 Video player for Paseo
+# Media player for Paseo
 
-Click a video in Paseo and it plays in the tab, with no more **"Binary preview unavailable"**.
-
-I built this because my automations (a daily digest, explainer videos for PRs) render MP4s, and I wanted to watch them right where the agent made them.
+Preview a render, voiceover or music track in its file tab. The desktop and web player starts from a small buffer. Dragging beyond that buffer starts a new stream near the requested time, even for a large file on a remote host.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="A video playing in a Paseo file tab" width="720" />
+  <img src="assets/screenshot.png" alt="The audio player showing playback at 22 seconds and the buffered range" width="740" />
 </p>
 
-## What you get
-
-- ▶️ **Plays in place.** Open an `.mp4`, `.m4v`, `.mov`, `.webm` or `.ogv` from the file explorer and it just plays.
-- 🎛️ **Normal controls.** Seek, volume, speed, picture in picture and full screen.
-- 🔖 **Remembers your spot.** Close the tab, come back later, and pick up where you left off.
-- 🔄 **Follows the file.** If an agent re-renders the video, the tab reloads it and keeps your position.
-- 🔒 **Nothing leaves your machine.** It runs only in the app, with no backend and no network calls.
+| File type | Extensions |
+| --- | --- |
+| Video | MP4, M4V, MOV, WebM, OGV |
+| Audio | MP3, WAV, FLAC, AAC, M4A, OGG |
 
 ## Install
 
-In Paseo, open **Settings → Plugins** and add:
+1. Use Paseo 0.21 or newer on the host and the client. Enable plugins in **Settings → Plugins**.
+2. On the machine running the daemon, check that both commands below work. With Docker, run them **inside the Paseo container**. Install the FFmpeg package in the image if either command is missing.
+3. Install this fork from its Git source. This fork keeps the original plugin ID `video-player`. If the upstream plugin is already installed, change the installation source or remove the old installation first.
 
-```
-git:Prithpal-Sooriya/paseo-plugin-video-player
-```
-
-Or from a terminal:
-
-```bash
-paseo plugin install git:Prithpal-Sooriya/paseo-plugin-video-player
+```sh
+ffmpeg -version
+ffprobe -version
+paseo plugin install git:v7deep/paseo-plugin-video-player
 ```
 
-You'll need Paseo 0.13 or newer, with plugins turned on in **Settings → Plugins**.
+Open a media file in the explorer. The top right shows **Streaming**. If streaming fails, the panel offers a retry and **Load full file**, labeled with the download size. Full-file playback depends on the platform's codecs. Desktop and web never request the entire original file automatically.
 
-## Good to know
+## Controls
 
-- The whole file loads before playback starts, so a big video on a remote host takes a moment to open.
-- H.264 MP4s play everywhere. HEVC, AV1 and some MOV files depend on your operating system.
-- On iOS and Android it uses the system player and doesn't remember your position yet.
+| Action | Shortcut while the player has focus |
+| --- | --- |
+| Play or pause | Space or K |
+| Seek five seconds | ← or → |
+| Adjust volume | ↑ or ↓ |
+| Mute or unmute | M |
+| Toggle full screen | F |
 
-## Hacking on it
+The timeline shows the current time, buffered ranges and a hover preview of the time. Playback speed runs from 0.5× to 2×. Video controls hide during playback. Picture in picture appears when the client supports it. The player remembers each tab's position and reloads a new render at the current time.
 
-```bash
-npm install
-npm run check                                 # typecheck, mobile safety, package contents
-paseo plugin install "$PWD"                   # install your local copy
-paseo plugin reload video-player              # after each change
+iOS and Android keep Paseo's native document view. They transfer the whole file and use system controls without saved position.
+
+## How streaming works
+
+- The plugin runs a server component alongside the daemon. It resolves the workspace through Paseo, checks the resolved path and file type, and runs local FFmpeg tools. The client pulls binary chunks through Paseo RPC. No public URL or extra Docker port is required.
+- The server selects the first video track excluding cover art and the first audio track. It copies H.264, VP9 and compatible AAC-LC tracks into fragmented MP4. Other video is converted with libx264, and other audio is converted to stereo AAC. These conversions use host CPU and can be lossy. The original file stays unchanged.
+- Media Source Extensions append the fragments to a bounded playback window. A seek outside the buffered range releases the old session and requests an input seek with keyframe preroll. The server translates FFmpeg's per-track edit lists into fragment decode times to preserve the source timeline.
+- The server limits concurrent sessions to 12 and reclaims inactive sessions after 90 seconds. Decoder support varies. A file needs a duration that ffprobe can read. Raw AAC and variable bitrate audio can have an estimated duration until playback reaches the end.
+
+## Development
+
+Use Node 22.18 or later. The media integration tests need FFmpeg with libx264 and ffprobe.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+paseo plugin install "$PWD"
+paseo plugin reload video-player
 ```
 
-The plugin is a single [file panel](https://paseo.sh/docs/plugins/reference#file-panels): `client/video-panel.tsx` renders it, and `client/web.ts` mounts the HTML5 `<video>` element on desktop and web.
+The checks cover types, mobile boundaries, package contents, path validation, fragmented MP4 parsing, seeking and cleanup. Media integration tests are skipped if the FFmpeg tools are absent.
 
-### Releasing
+For a manual check, start a large MP4, jump to 90% before it buffers, then jump back. Confirm that the old stream stops and the new picture and audio match the time. Try an MP3, reload the file in place and verify that the position is retained. Test a host without FFmpeg to check that the full-file fallback requires a click.
 
-Bump the version in a PR (`npm version minor --no-git-tag-version`), merge it, then tag the merged commit:
+## Release
 
-```bash
-git tag v0.2.0 && git push origin v0.2.0
-```
-
-The [release workflow](.github/workflows/release.yml) checks that the tag matches `package.json`, then publishes a GitHub release with notes. A tag like `v0.2.0-beta.1` becomes a pre-release.
+Bump the version in a PR with `npm version minor --no-git-tag-version`. After merging, tag the corresponding commit with `v` followed by the package version. The [release workflow](.github/workflows/release.yml) checks the version, packs the plugin and publishes a GitHub release. A tag such as `v0.2.0-beta.1` creates a prerelease.
 
 ## License
 
-MIT
+MIT. Based on [Prithpal Sooriya's video player](https://github.com/Prithpal-Sooriya/paseo-plugin-video-player).

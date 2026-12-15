@@ -15,7 +15,21 @@ const [pack] = JSON.parse(
   execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" }),
 );
 const files = new Set(pack.files.map((file) => file.path));
-const required = ["paseo-plugin.json", "OVERVIEW.md", "index.client.tsx", ...(manifest.media ?? [])];
+const required = [
+  "paseo-plugin.json",
+  "OVERVIEW.md",
+  "index.client.tsx",
+  "index.server.ts",
+  "server/stream.ts",
+  "server/timeline.ts",
+  "client/web.ts",
+  "client/video-panel.tsx",
+  "client/style.ts",
+  "client/playback.ts",
+  "shared/stream.ts",
+  "shared/formats.ts",
+  ...(manifest.media ?? []),
+];
 if (manifest.icon) required.push(manifest.icon);
 const missing = required.filter((file) => !/^https:/.test(file) && !files.has(file));
 if (missing.length) fail(`package is missing: ${missing.join(", ")}`);

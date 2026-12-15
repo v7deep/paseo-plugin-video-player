@@ -7,6 +7,7 @@
     "OVERVIEW.*.md",
     "index.client.ts",
     "index.client.tsx",
+    "index.server.ts",
     "client/",
     "server/",
     "shared/",
@@ -16,28 +17,32 @@
     "typecheck": "tsc --noEmit",
     "check:mobile": "! grep -rnE 'document\\.|window\\.|localStorage|navigator\\.|className=|onClick=' client/ --include=*.tsx",
     "check:package": "node scripts/check-package.mjs",
-    "check": "npm run typecheck && npm run check:mobile && npm run check:package"
+    "check": "npm run typecheck && npm run check:mobile && npm run check:package && npm test",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.15.4",
+    "@getpaseo/plugin": "0.21.4",
     "@tanstack/react-query": "^5.90.11",
+    "@types/node": "22.20.8",
     "@types/react": "~19.2.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "Paseo plugin: play video files (MP4, MOV, WebM) inside Paseo file tabs",
+  "description": "Paseo file panel for streaming video and audio",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Prithpal-Sooriya/paseo-plugin-video-player.git"
+    "url": "git+https://github.com/v7deep/paseo-plugin-video-player.git"
   },
   "keywords": [
     "paseo",
     "paseo-plugin",
     "video",
-    "mp4"
+    "mp4",
+    "audio",
+    "streaming"
   ]
 }
