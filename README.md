@@ -33,7 +33,7 @@ Choose **Download** in the upper right of the desktop or web player. On a narrow
 - The saved file keeps its original name, format, metadata and all tracks. If you chose **Load full file**, Download uses the same request, even while it is still loading.
 - Each panel can retain up to 32 MiB of recent preview data across seeks. At download time, the host compares block fingerprints and sends references for matches along with missing bytes. The client verifies each reconstructed 2 MiB range with SHA-256 before saving it. A mismatch triggers a new read of that range from the original.
 - How much bandwidth this saves depends on what remains in the cache and which tracks FFmpeg copied. Re-encoded audio or video can require a full transfer. Replacing the source during a download stops the transfer.
-- When the browser offers a save picker, the player writes incrementally. Other browsers collect the file as a Blob before handing it to the download manager. Very large files can exceed the browser's storage limits in this mode.
+- When the save picker allows direct writes, the player writes incrementally. If the picker is unavailable or the host blocks direct file access, the player collects the file as a Blob and hands it to the browser's download manager. In this mode, very large files can exceed the browser's storage limits. Check the downloads list for the actual location. Canceling the picker cancels the download.
 
 ## Controls
 

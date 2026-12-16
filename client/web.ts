@@ -191,7 +191,11 @@ export function mountPlayer(
         },
       );
       if (task !== current) return;
-      const saved = result.disk ? t("Saved", "已保存") : t("Sent to browser", "已交给浏览器保存");
+      const saved = result.fallback
+        ? t("Switched to browser download. Check Downloads.", "已改用浏览器下载，请查看下载列表")
+        : result.disk
+          ? t("Saved", "已保存")
+          : t("Sent to browser", "已交给浏览器保存");
       message(saved + (result.reused ? t(" · Reused ", " · 已复用 ") + bytes(result.reused) : ""));
     } catch (error) {
       if (task !== current) return;
