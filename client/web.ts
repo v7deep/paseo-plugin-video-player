@@ -2,10 +2,13 @@ import type { PluginFile } from "@getpaseo/plugin/client";
 import { isAudio } from "../shared/formats";
 import { Playback, type PlaybackApi } from "./playback";
 import { paintCover } from "./cover";
+import { mountSpeedMenu } from "./speed";
 import { css } from "./style";
 import { saveOriginal } from "./download";
 
 const paths = {
+  speed:
+    '<path d="M3.7 17a9.5 9.5 0 1 1 16.6 0M12 13l4-5M5.6 9l1 .7M12 5v1.4"/><circle cx="12" cy="13" r="1.25" fill="currentColor"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   cancel: '<path d="m6 6 12 12M6 18 18 6"/>',
   play: '<path fill="currentColor" stroke="none" d="M5.8 4.8c0-1.5 1.6-2.4 2.9-1.6l11.1 7.1a2 2 0 0 1 0 3.4L8.7 20.8c-1.3.8-2.9-.1-2.9-1.6z"/>',
@@ -105,9 +108,12 @@ export function mountPlayer(
           ${button("forward", t("Forward 5 seconds", "前进 5 秒"), "forward skip")}
         </div>
         <div class="tools">
-          <select aria-label="${speedLabel}" title="${speedLabel}">
-            ${[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((v) => `<option value="${v}" ${v === 1 ? "selected" : ""}>${v}×</option>`).join("")}
-          </select>
+          <div class="speed-picker">
+            <button class="speed" type="button" aria-haspopup="menu" aria-controls="speed-menu" aria-expanded="false"></button>
+            <div id="speed-menu" role="menu" aria-label="${speedLabel}" hidden>
+              <div class="speed-heading" aria-hidden="true">${icon("speed")}${speedLabel}</div>
+            </div>
+          </div>
           ${audio ? "" : button("pip", t("Picture in picture", "画中画")) + fullButton}
         </div>
       </div>
@@ -132,6 +138,9 @@ export function mountPlayer(
   const cover = root.querySelector<HTMLCanvasElement>("canvas");
   const video = media instanceof HTMLVideoElement ? media : null;
   const player = new Playback(media, api, render, position);
+  const speed = mountSpeedMenu(get(".speed-picker"), speedLabel, t("Normal", "正常"), (rate) => {
+    media.playbackRate = player.rate = rate;
+  });
   let dragging = false;
   let idle: ReturnType<typeof setTimeout>;
   let reload: ReturnType<typeof setTimeout>;
@@ -239,6 +248,7 @@ export function mountPlayer(
     if (controls.inert !== !!player.error) controls.inert = !!player.error;
     get(".problem").hidden = !player.error;
     if (player.error) {
+      speed.close();
       get(".problem strong").textContent = player.local
         ? t("Playback failed", "播放失败")
         : t("Streaming unavailable", "暂时无法流式播放");
@@ -279,6 +289,7 @@ export function mountPlayer(
         player.playing &&
         !player.loading &&
         !dragging &&
+        !speed.expanded &&
         !transfer.matches(":hover") &&
         !download.matches(":focus-visible") &&
         !controls.matches(":hover") &&
@@ -321,6 +332,7 @@ export function mountPlayer(
   }
   el.onpointermove = el.onpointerdown = show;
   el.addEventListener("focusin", show);
+  el.addEventListener("focusout", show);
   title.onclick = get(".stage").onclick = () => {
     el.focus();
     player.toggle();
@@ -337,11 +349,6 @@ export function mountPlayer(
   };
   media.onvolumechange = media.onprogress = render;
   media.onplaying = show;
-  const speed = get<HTMLSelectElement>("select");
-  speed.onchange = () => {
-    media.playbackRate = player.rate = Number(speed.value);
-    el.focus();
-  };
   seek.oninput = () => {
     dragging = true;
     render();
@@ -366,7 +373,7 @@ export function mountPlayer(
     tip.hidden = true;
   };
   el.onkeydown = (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target === speed || player.error) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || player.error) return;
     if (e.target instanceof HTMLButtonElement && e.key === " ") return;
     if (e.target === volume && e.key.startsWith("Arrow")) return;
     switch (e.key.toLowerCase()) {
@@ -411,6 +418,7 @@ export function mountPlayer(
       })
     : undefined;
   const unwatch = file.watch((event) => {
+    speed.close();
     clearTimeout(reload);
     cancel(t("The file changed. Download again.", "文件已更新，请重新下载。"));
     player.cache.clear();
@@ -428,6 +436,7 @@ export function mountPlayer(
   });
   return () => {
     if (frame !== undefined) cancelAnimationFrame(frame);
+    speed.close();
     clearTimeout(reload);
     clearTimeout(idle);
     cancel("");
