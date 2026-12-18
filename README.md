@@ -3,7 +3,7 @@
 Preview a render, voiceover or music track in its file tab. The desktop and web player starts from a small buffer. Dragging beyond that buffer starts a new stream near the requested time, even for a large file on a remote host.
 
 <p align="center">
-  <img src="assets/video.jpg" alt="Video preview with resolution, download and floating controls" width="48%" />
+  <img src="assets/video.jpg" alt="Video preview with the playback speed menu open" width="48%" />
   <img src="assets/screenshot.png" alt="Audio preview with a locally drawn cover and centered playback controls" width="48%" />
 </p>
 
@@ -47,7 +47,9 @@ Choose **Download** in the upper right of the desktop or web player. On a narrow
 
 The audio view draws a landscape from the filename without fetching artwork. The layout adapts to split panes, portrait windows and full screen. In narrow panels, hover or keyboard-focus the speaker to reveal the volume slider.
 
-The timeline shows the current time, buffered ranges and a hover preview of the time. Playback speed runs from 0.5× to 2×. Video controls hide during playback. Picture in picture appears when the client supports it. The player remembers each tab's position and reloads a new render at the current time.
+Open the **1×** button to choose from seven playback speeds between 0.5× and 2×. Use the arrow keys to move between speeds, Enter or Space to apply, and Escape to close the menu without changing speed.
+
+The timeline shows the current time, buffered ranges and a hover preview of the time. Video controls hide during playback. Picture in picture appears when the client supports it. The player remembers each tab's position and reloads a new render at the current time.
 
 iOS and Android keep Paseo's native document view. They transfer the whole file and use system controls without saved position.
 
